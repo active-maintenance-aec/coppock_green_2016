@@ -13,3 +13,6 @@ report/maintained/
 .Rproj.user/
 
 **/*.quarto_ipynb
+
+# Rendering README.qmd writes the report here too; the tracked copy is report/.
+/coppock_green_2016_report.pdf
