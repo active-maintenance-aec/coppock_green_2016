@@ -1,6 +1,6 @@
 # coppock_green_2016/maintained/table_1_etov2006.R
 # ETOV 2006 downstream experiment: Table 1
-# Architecture: pmap over arm specs; within each arm, pivot_longer + nest_by(election) for IV
+# Architecture: pmap over arm specs; within each arm, one IV fit per downstream election
 
 source(here::here("maintained", "helpers.R"))
 load(here::here("original", "ETOV2006.rdata"))
@@ -10,11 +10,6 @@ elections <- c(
   "AUG2010", "NOV2010", "FEB2012", "AUG2012", "NOV2012"
 )
 
-# Pivot downstream elections to long format (used in each arm) ----
-etov2006_long <- ETOV2006 |>
-  pivot_longer(all_of(elections), names_to = "election", values_to = "voted_down") |>
-  mutate(election = factor(election, levels = elections))
-
 # Treatment arm specs ----
 arm_specs <- tibble(
   arm   = c("treat1", "treat2", "treat3", "treat4"),
@@ -23,18 +18,9 @@ arm_specs <- tibble(
 
 # IV per arm × election ----
 arm_results <- pmap_dfr(arm_specs, function(arm, label) {
-  etov2006_long |>
+  ETOV2006 |>
     filter(treat0 == 1 | .data[[arm]] == 1) |>
-    nest_by(election, .keep = TRUE) |>
-    mutate(
-      fit  = list(iv_robust(
-        as.formula(paste("voted_down ~ AUG2006 |", arm)),
-        clusters = household, se_type = "stata", data = data
-      )),
-      cace = coef(fit)[["AUG2006"]],
-      se   = fit$std.error[["AUG2006"]]
-    ) |>
-    select(election, cace, se) |>
+    downstream_iv(elections, "AUG2006", arm, clusters = household, se_type = "stata") |>
     mutate(arm = arm, label = label)
 })
 
@@ -55,18 +41,12 @@ firststage <- pmap_dfr(arm_specs, function(arm, label) {
 })
 
 # All-instruments (over-identified) on full sample ----
-overid_results <- etov2006_long |>
-  nest_by(election, .keep = TRUE) |>
-  mutate(
-    fit  = list(iv_robust(
-      voted_down ~ AUG2006 | treat1 + treat2 + treat3 + treat4,
-      clusters = household, se_type = "stata", data = data
-    )),
-    cace  = coef(fit)[["AUG2006"]],
-    se    = fit$std.error[["AUG2006"]],
-    arm   = "overid",
-    label = "All Instruments"
+overid_results <- ETOV2006 |>
+  downstream_iv(
+    elections, "AUG2006", c("treat1", "treat2", "treat3", "treat4"),
+    clusters = household, se_type = "stata"
   ) |>
+  mutate(arm = "overid", label = "All Instruments") |>
   select(arm, label, election, cace, se)
 
 # Control arm: turnout in the upstream election, and the subject counts ----

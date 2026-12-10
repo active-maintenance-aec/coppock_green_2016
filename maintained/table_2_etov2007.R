@@ -10,11 +10,6 @@ elections <- c(
   "AUG2010", "NOV2010", "FEB2012", "AUG2012", "NOV2012"
 )
 
-# Pivot long on downstream elections ----
-etov2007_long <- ETOV2007 |>
-  pivot_longer(all_of(elections), names_to = "election", values_to = "voted_down") |>
-  mutate(election = factor(election, levels = elections))
-
 # Treatment arm specs ----
 arm_specs <- tibble(
   arm   = c("treat1", "treat2", "treat3"),
@@ -23,18 +18,9 @@ arm_specs <- tibble(
 
 # IV per arm × election (upstream = og2007, cluster = hh) ----
 arm_results <- pmap_dfr(arm_specs, function(arm, label) {
-  etov2007_long |>
+  ETOV2007 |>
     filter(treat0 == 1 | .data[[arm]] == 1) |>
-    nest_by(election, .keep = TRUE) |>
-    mutate(
-      fit  = list(iv_robust(
-        as.formula(paste("voted_down ~ og2007 |", arm)),
-        clusters = hh, se_type = "stata", data = data
-      )),
-      cace = coef(fit)[["og2007"]],
-      se   = fit$std.error[["og2007"]]
-    ) |>
-    select(election, cace, se) |>
+    downstream_iv(elections, "og2007", arm, clusters = hh, se_type = "stata") |>
     mutate(arm = arm, label = label)
 })
 
@@ -55,18 +41,12 @@ firststage <- pmap_dfr(arm_specs, function(arm, label) {
 })
 
 # All-instruments (over-identified) ----
-overid_results <- etov2007_long |>
-  nest_by(election, .keep = TRUE) |>
-  mutate(
-    fit  = list(iv_robust(
-      voted_down ~ og2007 | treat1 + treat2 + treat3,
-      clusters = hh, se_type = "stata", data = data
-    )),
-    cace  = coef(fit)[["og2007"]],
-    se    = fit$std.error[["og2007"]],
-    arm   = "overid",
-    label = "All Together"
+overid_results <- ETOV2007 |>
+  downstream_iv(
+    elections, "og2007", c("treat1", "treat2", "treat3"),
+    clusters = hh, se_type = "stata"
   ) |>
+  mutate(arm = "overid", label = "All Together") |>
   select(arm, label, election, cace, se)
 
 # Control arm: turnout in the upstream election, and the subject counts ----

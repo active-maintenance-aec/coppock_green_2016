@@ -36,6 +36,25 @@ run_meta <- function(caces, ses) {
   )
 }
 
+# Downstream IV, one fit per election ----
+# Each downstream election's turnout column is the outcome in turn, on the wide data,
+# and only the upstream regressor's estimate and standard error are kept. Pivoting
+# every column long and nesting by election held the data several times over and
+# took Table 2 past the CI runner's 14 GB cap under estimatr 2.1.0 (2026-12-09).
+downstream_iv <- function(dat, elections, upstream, instruments, clusters, se_type) {
+  map_dfr(elections, function(e) {
+    fit <- iv_robust(
+      as.formula(paste(e, "~", upstream, "|", paste(instruments, collapse = " + "))),
+      clusters = {{ clusters }}, se_type = se_type, data = dat
+    )
+    tibble(
+      election = factor(e, levels = elections),
+      cace = coef(fit)[[upstream]],
+      se = fit$std.error[[upstream]]
+    )
+  })
+}
+
 # Complier control mean ----
 complier_control_mean <- function(Y, D, Z) {
   pr_c  <- mean(D[Z == 1]) - mean(D[Z == 0])
